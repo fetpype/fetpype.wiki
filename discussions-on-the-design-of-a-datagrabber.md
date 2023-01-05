@@ -1,1 +1,0 @@
-Here we centralize our discussions on the design of the first version of the datagrabber.
