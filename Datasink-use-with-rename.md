@@ -17,3 +17,14 @@ Rename:
         main_workflow.connect(
             rename_brain_mask, 'out_file',
             datasink, '@brain_mask')
+
+And in the file at upper level with datasource:
+
+
+        if len(datasource.iterables) == 1:
+            pref_deriv = "sub-%(sub)s"
+            parse_str = r"sub-(?P<sub>\w*)_.*"
+        elif len(datasource.iterables) > 1:
+            pref_deriv = "sub-%(sub)s_ses-%(ses)s"
+            parse_str = r"sub-(?P<sub>\w*)_ses-(?P<ses>\w*)_.*"
+ 
