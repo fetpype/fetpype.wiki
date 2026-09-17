@@ -1,12 +1,157 @@
-If you try to install fetpype at the AMU Mesocenter, you may encounter errors with the GCC compiler when installing the packages.
-Below is a list of virtual environments, with specific versions of packages and Python, that will allow you to install fetpype:
+# Running fetpype tutorial at mesocentre
 
-* With [Miniforge3](https://github.com/conda-forge/miniforge) 26.3.2-3: ```conda create -n fetpype python=3.9 pandas=1.5```
+## Environment setup
 
+If you try to install fetpype at the AMU Mesocenter, you may encounter errors with the GCC compiler when installing the packages. You must create a specific Python virtual environment to set specific version of packages. Hereafter, you will find instructions to setup a virtual environment that allow you to install fetpype. Note that newer versions of packages or Python may work but was not tested yet. Feel free to add your own virtual environment specification that works at the Mesocentre.
 
-Then, once you have activated your virtual environment, you should be able to install fetpype with the command ```pip install -e . ```
+### Using Conda
 
-NB: The list is not exhaustive, newer versions of packages or Python may work but was not tested.
+First, install Conda via [Miniforge](https://conda-forge.org/download/):
+
+```bash
+wget "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-$(uname)-$(uname -m).sh"
+
+bash Miniforge3-$(uname)-$(uname -m).sh
+```
+
+(You may specify a custom installation directory; otherwise, it defaults to your home folder).
+
+Reload your configuration to apply changes:
+
+```bash
+source $HOME/.bashrc
+```
+
+Create and activate the environment:
+
+```bash
+conda create -n fetpype python=3.9 pandas=1.5
+conda activate fetpype
+```
+
+\[07/2026\] Note: these specific versions are confirmed to work with the Mesocentre GCC. Newer versions may raise an error from the GCC compiler. Alternatively, you can use a .yaml file via conda env create -f environment.yaml. See the yaml file [here](https://github.com/fetpype/fetpype/wiki/Running-fetpype-at-AMU-Mesocentre/_edit#conda).
+
+## Installing fetpype
+
+With your environment active, clone the repository and install the package:
+
+```bash
+cd /scratch/<user_id>
+git clone https://github.com/fetpype/fetpype
+cd fetpype
+pip install -e .
+```
+
+## Running the pipeline
+
+Since Docker is unavailable at Mesocentre, we will run the pipeline with Singularity.
+
+### Generating Singularity images
+
+Create a storage directory and pull the required Singularity images from Docker Hub:
+
+```bash
+mkdir /scratch/<user_id>/fetpype_singularity_images
+cd /scratch/<user_id>/fetpype_singularity_images
+
+singularity pull nesvor.sif docker://junshenxu/nesvor:v0.5.0
+singularity pull niftymic.sif docker://renbem/niftymic:latest
+singularity pull svrtk.sif docker://fetalsvrtk/svrtk:general_auto_amd
+singularity pull bounti.sif docker://fetalsvrtk/segmentation:general_auto_amd
+singularity pull fetpype_utils.sif docker://gerardmartijuan/fetpype_utils:latest
+singularity pull surf_proc.sif docker://fetpype/surf_proc:latest
+```
+
+### Configuring the pipeline
+
+Copy the provided example configuration file:
+
+```bash
+cd /scratch/<user_id>/fetpype/configs
+cp example_sg_marseille.yaml myconf.yaml
+```
+
+Edit myconf.yaml to define the following paths:
+
+- singularity_path: the directory containing your .sif images.
+- singularity_mount: the host-to-container mapping. The default value is /scratch/:/scratch to ensure that the /scratch directory is accessible inside the container at the location /scratch.
+- singularity_home: the path for temporary BOUNTI segmentation method processes. Do not change the path inside the container (/home/tmp_proc) but you can change the host directory (by default, /scratch/<user_id>/tmp_proc. **Do not forget to create the directory on the host system.**
+
+Example configuration:
+
+```yaml
+container: "singularity"
+singularity_path: "/scratch/<user_id>/fetpype_singularity_images"
+singularity_mount: "/scratch/:/scratch"
+singularity_home: "/scratch/<user_id>/tmp_proc:/home/tmp_proc"
+```
+
+In this config file, you can have access to all the pipeline parameters (see the fetpype documentation for more information). For your first run, you can  leave the default parameters.
+
+### Connecting to a GPU node
+
+The pipeline requires a GPU, so you need to connect to a specific partition of Mesocentre with CPU. You can launch an interactive session with the command:
+
+```bash
+srun -p volta --gres=gpu:1 --mem=32G -t 2:00:00 -A <project_id> --pty bash -i
+```
+
+It will open shell on the partition volta with 1 GPU, 32G of RAM for 2 hours (when the computational resources are available). Do not forget to fill the <project-id> on which you want that the computation time will be counted. To learn more about the slurm parameters, you can read [the Mesocentre tutorial](https://mesocentre.univ-amu.fr/slurm/) (in French).
+
+\[07/2026\] Other GPU partitions may cause the fetpype pipeline to crash, volta is recommended.
+
+Load the necessary modules:
+
+```bash
+module purge
+module load userspace/all
+module load cuda/11.6
+```
+
+\[07/2026\] CUDA 11.6 is installed on volta but you might need to load another cuda version on other GPU nodes (not recommanded).
+
+### Running the pipeline
+
+Ensure your environment is active (conda activate fetpype), then you can execute the command fetpype_run to launch the pipeline. For instance, to run the tutorial on test_data:
+
+```bash
+fetpype_run --data /scratch/<user_id>/fetpype/test_data \
+            --out /scratch/<user_id>/fetpype/test_data \
+            --masks /scratch/<user_id>/fetpype/test_data/derivatives/mask \
+            --config /scratch/<user_id>/fetpype/configs/myconf.yaml
+```
+
+For non-interactive runs, you can use a Slurm script (e.g., fetpype.slurm):
+
+```bash
+#!/bin/bash
+#SBATCH -J <job_name>
+#SBATCH -p volta
+#SBATCH --gres=gpu:1
+#SBATCH --gres-flags=enforce-binding # active l’affinité CPU:GPU
+#SBATCH --mem=32G #RAM
+#SBATCH -A <project_id>
+#SBATCH -t 2:00:00 # time max
+#SBATCH -o %x.out #output filename
+#SBATCH -e %x.err #error filename
+
+# chargement des modules
+module purge
+module load userspace/all
+module load cuda/11.6
+
+# déplacement sur le répertoire de travail
+source $HOME/.bashrc
+conda activate fetpype
+
+fetpype_run --data /scratch/<user_id>/fetpype/test_data --out /scratch/<user_id>/fetpype/test_data --masks /scratch/<user_id>/fetpype/test_data/derivatives/mask --config /scratch/<user_id>/fetpype/configs/myconf.yaml
+```
+
+Then, you can submit the job with: sbatch fetpype.slurm.
+
+## Environment files
+
+### Conda
 
 Below, an example of a working environment for fetpype version 1.1.0. Copy paste to an _environment.yaml_ file and run: ```conda create -f environment.yaml```.
 
