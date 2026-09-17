@@ -1,5 +1,3 @@
-# Running fetpype tutorial at mesocentre
-
 ## Environment setup
 
 If you try to install fetpype at the AMU Mesocenter, you may encounter errors with the GCC compiler when installing the packages. You must create a specific Python virtual environment to set specific version of packages. Hereafter, you will find instructions to setup a virtual environment that allow you to install fetpype. Note that newer versions of packages or Python may work but was not tested yet. Feel free to add your own virtual environment specification that works at the Mesocentre.
