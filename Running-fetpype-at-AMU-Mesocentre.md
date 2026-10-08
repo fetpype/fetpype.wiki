@@ -27,7 +27,10 @@ conda create -n fetpype python=3.9 pandas=1.5
 conda activate fetpype
 ```
 
-\[07/2026\] Note: these specific versions are confirmed to work with the Mesocentre GCC. Newer versions may raise an error from the GCC compiler. Alternatively, you can use a .yaml file via conda env create -f environment.yaml. See the yaml file [here](https://github.com/fetpype/fetpype/wiki/Running-fetpype-at-AMU-Mesocentre/_edit#conda).
+Alternatively, you can use a .yaml file via conda env create -f environment.yaml. See the yaml file [here](https://github.com/fetpype/fetpype/wiki/Running-fetpype-at-AMU-Mesocentre/_edit#conda).
+
+_\[07/2026\] Note: these specific versions are confirmed to work with the Mesocentre GCC. You can get newer versions by loading the last version of GCC compiler with `module load gcc/15.2.0` but we cannot guarantee that everything will work well. If you find newer package version working, please, share the environment specification on this wiki page._
+
 
 ## Installing fetpype
 
@@ -96,7 +99,7 @@ srun -p volta --gres=gpu:1 --mem=32G -t 2:00:00 -A <project_id> --pty bash -i
 
 It will open shell on the partition volta with 1 GPU, 32G of RAM for 2 hours (when the computational resources are available). Do not forget to fill the <project-id> on which you want that the computation time will be counted. To learn more about the slurm parameters, you can read [the Mesocentre tutorial](https://mesocentre.univ-amu.fr/slurm/) (in French).
 
-\[07/2026\] Other GPU partitions may cause the fetpype pipeline to crash, volta is recommended.
+_\[07/2026\] Other GPU partitions may cause the fetpype pipeline to crash, volta is recommended._
 
 Load the necessary modules:
 
@@ -106,7 +109,7 @@ module load userspace/all
 module load cuda/11.6
 ```
 
-\[07/2026\] CUDA 11.6 is installed on volta but you might need to load another cuda version on other GPU nodes (not recommanded).
+_\[07/2026\] CUDA 11.6 is installed on volta but you might need to load another cuda version on other GPU nodes (not recommanded)._
 
 ### Running the pipeline
 
@@ -119,30 +122,86 @@ fetpype_run --data /scratch/<user_id>/fetpype/test_data \
             --config /scratch/<user_id>/fetpype/configs/myconf.yaml
 ```
 
-For non-interactive runs, you can use a Slurm script (e.g., fetpype.slurm):
+If you need to process a lot of subjects, here an example of a Slurm script (fetpype.slurm) that use array jobs to run the pipeline in parallel for all the subjects of a csv file. The script limit the number of parallel job to 4 in order to avoid overloading the Mesocentre resources:
 
 ```bash
 #!/bin/bash
 #SBATCH -J <job_name>
 #SBATCH -p volta
+#SBATCH -N 1 # number of nodes
+#SBATCH -n 4 # number of chores
 #SBATCH --gres=gpu:1
 #SBATCH --gres-flags=enforce-binding # active l’affinité CPU:GPU
-#SBATCH --mem=32G #RAM
+#SBATCH --mem=32G # RAM
 #SBATCH -A <project_id>
-#SBATCH -t 2:00:00 # time max
-#SBATCH -o %x.out #output filename
-#SBATCH -e %x.err #error filename
+#SBATCH -t 1:00:00 # time max
+#SBATCH --array=0-99%4 # 100 subjects to process with maximum 4 jobs at the same time
+#SBATCH -o %x_%A_%j.out # output filename
+#SBATCH -e %x_%A_%j.err # error filename
 
-# chargement des modules
+# module loading
 module purge
 module load userspace/all
 module load cuda/11.6
+# module load gcc/15.2.0 # if you need recent package version
 
-# déplacement sur le répertoire de travail
-source $HOME/.bashrc
+# activate virtual environment
+source ${HOME}/.bashrc
 conda activate fetpype
+cd /scratch/<user_id>/fetpype
 
-fetpype_run --data /scratch/<user_id>/fetpype/test_data --out /scratch/<user_id>/fetpype/test_data --masks /scratch/<user_id>/fetpype/test_data/derivatives/mask --config /scratch/<user_id>/fetpype/configs/myconf.yaml
+# Configuration
+DATA_DIR="/path/to/data/to/process"
+OUTPUT_DIR="/path/to/fetpype/outputs"
+CONFIG_FILE="/path/to/config.yaml"
+CSV_FILE="/path/to/csv_file.csv"
+
+# get subject and session to process from the csv file
+
+ROW_NUMBER=$((2+SLURM_ARRAY_TASK_ID)) # remove the header of the csv file (it is often the two first lines)
+row=$(sed -n "${ROW_NUMBER}p" "$CSV_FILE")
+IFS=',' read -ra columns <<< "$row"
+if [ ${#columns[@]} -eq 0 ]; then
+    echo "The row number ${ROW_NUMBER} is empty!"
+    exit 1
+fi
+# get subject_id and session_id that are supposed to be stored in the first and second column respectively
+SUBJECT=${columns[0]:4} # remove sub-
+SESSION=${columns[1]:4} # remove ses-
+
+# running fetpype pipeline
+
+SECONDS=0
+echo "==========================================="
+echo "Processing Subject: $SUBJECT, Session: $SESSION"
+echo "Array Task ID: $SLURM_ARRAY_TASK_ID"
+echo "Row: $ROW_NUMBER"
+echo "Start Time: $(date)"
+echo "==========================================="
+
+fetpype_run \
+    --data "${DATA_DIR}" \
+    --out "${OUTPUT_DIR}" \
+    --config "${CONFIG_FILE}" \
+    --sub "${SUBJECT}" \
+    --ses "${SESSION}" \
+    --nprocs 1 \
+    --verbose
+
+# capture exit status
+EXIT_STATUS=$?
+DURATION=$SECONDS
+echo "==========================================="
+if [ $EXIT_STATUS -eq 0 ]; then
+    echo "SUCCESS: Subject $SUBJECT, Session $SESSION completed"
+else
+    echo "FAILED: Subject $SUBJECT, Session $SESSION (exit code: $EXIT_STATUS)"
+fi
+echo "End Time: $(date)"
+echo "Duration: $((DURATION/3600))h $((DURATION%3600/60))min $((DURATION%3600%60))s"
+echo "==========================================="
+
+exit $EXIT_STATUS
 ```
 
 Then, you can submit the job with: sbatch fetpype.slurm.
