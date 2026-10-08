@@ -204,7 +204,7 @@ echo "==========================================="
 exit $EXIT_STATUS
 ```
 
-Then, you can submit the job with: sbatch fetpype.slurm.
+Then, you can submit the job with: sbatch fetpype.slurm. The full pipeline took in average around 15 minutes to be computed for one stack of images.
 
 ## Environment files
 
